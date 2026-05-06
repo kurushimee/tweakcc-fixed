@@ -348,9 +348,12 @@ async function resolveNpmShimTarget(shimPath: string): Promise<string | null> {
     const content = await fs.readFile(shimPath, 'utf8');
 
     // npm sh shim: exec "$basedir/node_modules/.../claude.exe"  "$@"
-    const shMatch = content.match(/"\$basedir\/([^"]+)"/);
-    if (shMatch) {
-      const target = path.resolve(path.dirname(shimPath), shMatch[1]);
+    // Multiple "$basedir/..." references can appear (e.g. the "$basedir/node"
+    // probe at the top of npm-cli-shim sh scripts); enumerate all and pick
+    // the first node_modules path that exists on disk.
+    for (const m of content.matchAll(/"\$basedir\/([^"]+)"/g)) {
+      if (!m[1].includes('node_modules')) continue;
+      const target = path.resolve(path.dirname(shimPath), m[1]);
       if (await doesFileExist(target)) {
         debug(`resolveNpmShimTarget: resolved sh shim -> ${target}`);
         return target;
@@ -358,11 +361,11 @@ async function resolveNpmShimTarget(shimPath: string): Promise<string | null> {
     }
 
     // npm .cmd shim: "%dp0%\node_modules\...\claude.exe"  %*
-    const cmdMatch = content.match(/"%dp0%\\([^"]+)"/);
-    if (cmdMatch) {
+    for (const m of content.matchAll(/"%dp0%\\([^"]+)"/g)) {
+      if (!m[1].includes('node_modules')) continue;
       const target = path.resolve(
         path.dirname(shimPath),
-        cmdMatch[1].replace(/\\/g, '/')
+        m[1].replace(/\\/g, '/')
       );
       if (await doesFileExist(target)) {
         debug(`resolveNpmShimTarget: resolved cmd shim -> ${target}`);
